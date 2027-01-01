@@ -16,6 +16,7 @@ const cli = join(import.meta.dir, 'cli.ts');
 const configuration = resolve(import.meta.dir, '../mise.toml');
 const hash = (input: string) => new Bun.CryptoHasher('sha256').update(input).digest('hex');
 const win = process.platform === 'win32';
+const onDemand = ['skillshare', 'wrangler', 'gh'];
 const combine = (...paths: (string | undefined)[]) => paths.filter(Boolean).join(delimiter);
 const optionalText = (path: string) => readFile(path, 'utf8').catch((e: NodeJS.ErrnoException) => {
   if (e.code !== 'ENOENT') throw e;
@@ -44,9 +45,9 @@ export function createControl(root: string, warn: (message: string) => void, sys
   const lease = sessionLease(home, system.OMP_PM_LEASE);
   const sysPath = system.PATH ?? system.Path ?? '';
   const bin = join(home, 'bin');
-  const fallback = join(bin, 'on-demand');
   const systemPath = withoutManagedPaths(sysPath, root).join(delimiter);
   const auto = system.OMP_PM_AUTO_INSTALL !== '0';
+  const fallback = auto ? join(bin, 'on-demand') : undefined;
   let launching: Promise<void> | undefined;
   let languageConfig: { hash?: string; value: string } | undefined;
   async function installLauncher(dir: string, name: string, prefix = '') {
@@ -58,11 +59,7 @@ export function createControl(root: string, warn: (message: string) => void, sys
   }
   async function installLaunchers() {
     await installLauncher(bin, 'pm');
-    if (auto) await installLauncher(fallback, 'skillshare', 'run skillshare ');
-  }
-  function findSkillshare(status?: Manager['status']) {
-    const installed = status?.binaries.skillshare;
-    return (installed && Bun.which(installed)) || (systemPath && Bun.which('skillshare', { PATH: systemPath }));
+    if (fallback) await Promise.all(onDemand.map(name => installLauncher(fallback, name, `run ${name} `)));
   }
   async function launcher(g?: Generation): Promise<Record<string, string>> {
     await (launching ??= installLaunchers());
@@ -78,7 +75,7 @@ export function createControl(root: string, warn: (message: string) => void, sys
     if (g) vars.OMP_PM_MODULES = g.status.modules;
     return {
       ...vars, ...Object.fromEntries(Object.entries(vars).map(([k, v]) => [`PI_${k}`, v])),
-      PATH: combine(bin, g?.environment.PATH, g ? undefined : sysPath, auto && !findSkillshare(g?.status) ? fallback : undefined),
+      PATH: g ? combine(bin, g.environment.PATH) : combine(bin, systemPath, fallback),
       PYTHONPATH: combine(runtimeModules, system.PYTHONPATH),
       NODE_PATH: combine(runtimeModules, g?.status.modules, system.NODE_PATH)
     };
@@ -86,7 +83,10 @@ export function createControl(root: string, warn: (message: string) => void, sys
   async function activate(g: Generation) {
     const extension = await launcher(g);
     extension.NODE_PATH = combine(runtimeModules, g.status.modules);
-    return restoreManager(g.status, { ...g.environment, ...extension }, system);
+    const manager = restoreManager(g.status, { ...g.environment, ...extension }, system);
+    // Fallback launchers must never shadow real executables, including system installs.
+    if (fallback) manager.environment.PATH = combine(manager.environment.PATH, fallback);
+    return manager;
   }
   async function current() {
     const state = await loadState(home);
@@ -227,13 +227,16 @@ export function createControl(root: string, warn: (message: string) => void, sys
     }, signal);
   }
   async function ready(signal?: AbortSignal): Promise<Manager> { return activate((await update('ready', [], signal)).active); }
-  async function skillshare(signal?: AbortSignal) {
+  async function resolveOnDemand(command: string, signal?: AbortSignal) {
+    const name = win ? command.toLowerCase().replace(/\.(exe|cmd)$/, '') : command;
+    if (!onDemand.includes(name)) return;
     const manager = await current();
-    // Never resolve the fallback launcher through the activated PATH.
-    const file = findSkillshare(manager?.status);
+    // The activated PATH includes our own launchers.
+    const installed = manager?.status.binaries[name];
+    const file = (installed && Bun.which(installed)) || (systemPath && Bun.which(name, { PATH: systemPath }));
     if (file) return { file, manager };
-    const prepared = await activate((await update('ensure', ['skillshare'], signal)).active);
-    return { file: prepared.status.binaries.skillshare, manager: prepared };
+    const prepared = await activate((await update('ensure', [name], signal)).active);
+    return { file: prepared.status.binaries[name], manager: prepared };
   }
   async function execute(argv: string[], cwd: string, signal?: AbortSignal): Promise<unknown> {
     signal?.throwIfAborted();
@@ -244,8 +247,20 @@ export function createControl(root: string, warn: (message: string) => void, sys
     }
     if (action === 'run') {
       if (!args.length) throw new Error('Usage: pm run COMMAND [ARGS...]');
-      if (args[0] === 'skillshare' || (win && /^skillshare(?:\.exe)?$/i.test(args[0]))) {
-        const { file, manager } = await skillshare(signal);
+      const resolved = await resolveOnDemand(args[0], signal);
+      if (resolved) {
+        const { file, manager } = resolved;
+        // execFile rejects Windows npm launchers; Bun handles their argument quoting.
+        if (win && /\.(cmd|bat)$/i.test(file)) {
+          const child = Bun.spawn([file, ...args.slice(1)], {
+            env: { ...system, ...manager?.environment }, cwd, signal, windowsHide: true, stderr: 'pipe',
+          });
+          const [stdout, stderr, code] = await Promise.all([
+            new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited,
+          ]);
+          if (code) throw new Error(`${args[0]} exited with ${code}: ${stderr || stdout}`);
+          return { stdout, stderr };
+        }
         return manager ? manager.run([file, ...args.slice(1)], cwd, signal) :
           exec(file, args.slice(1), { cwd, env: system, signal, windowsHide: true });
       }
@@ -355,5 +370,5 @@ export function createControl(root: string, warn: (message: string) => void, sys
     const g = published.active;
     return { ...activationResult(state.active, g), ...view(data, published, home, manifest).status() };
   }
-  return { ready, launcher, current, execute, skillshare, summary, close: lease.close };
+  return { ready, launcher, current, execute, resolveOnDemand, fallback, summary, close: lease.close };
 }

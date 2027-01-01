@@ -10,9 +10,10 @@ const root = env.OMP_PM_ROOT ?? join(homedir(), '.omp', 'pm');
 const pm = createControl(root, console.warn, env, env.OMP_PM_MANIFEST);
 const args = process.argv.slice(2);
 async function main() {
-  // Skillshare's interactive commands and MCP server need live stdio.
-  if (args[0] === 'run' && args[1] === 'skillshare') {
-    const { file, manager } = await pm.skillshare();
+  // Interactive commands and long-running servers need live stdio.
+  const resolved = args[0] === 'run' && args[1] && await pm.resolveOnDemand(args[1]);
+  if (resolved) {
+    const { file, manager } = resolved;
     const child = Bun.spawn([file, ...args.slice(2)], {
       env: { ...env, ...manager?.environment }, stdio: ['inherit', 'inherit', 'inherit'],
     });

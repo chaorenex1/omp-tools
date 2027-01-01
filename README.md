@@ -72,7 +72,7 @@ Agent 也可以调用 `pm`，例如 `{"action":"ensure","packages":["ruff"]}`、
 | `pm update`、`pm rollback` | 按清单重建或切换到上一代。固定版本必须先改清单 |
 | `pm clean --dry-run`、`pm gc --dry-run` | 预览缓存和无主环境；移除预览参数才删除。保留当前、上一代及会话引用的路径 |
 
-在 OMP 的 Bash 里直接运行 `skillshare --version` 或 `pm run skillshare --version` 即可。已有 Skillshare 时直接复用；缺失时 PM 先执行 `pm ensure skillshare`，再运行原命令，不启用整个 `extra` 组。要在 `pm sync` 后保留它，用 `pm install skillshare`。
+在 OMP 的 Bash 里，`skillshare`、Cloudflare Wrangler（`wrangler`）和 GitHub CLI（`gh`）可直接运行，也可用 `pm run`。已有命令时直接复用；缺失时 PM 先执行 `pm ensure <命令>`，再运行原命令，不启用整个 `extra` 组。例如 `gh --version` 只按需准备 GitHub CLI；`pm run wrangler --version` 还会按需准备 Node.js ≥ 22.19.0。要在 `pm sync` 后保留这些工具，用 `pm install skillshare wrangler gh`。
 
 设置 `OMP_PM_AUTO_INSTALL=0` 可禁止隐式准备，仍可通过 `pm sync` 或 `pm install` 明确安装。只管理清单内的包，不根据 Bash 字符串猜测依赖。
 
@@ -111,7 +111,7 @@ omp_groups = "media data"
 | `data` | `yq`、Miller (`mlr`)、DuckDB、Polars、openpyxl、PyYAML、lxml、msgpack |
 | `profile` | `py-spy`、memory-profiler |
 | `gpu` | `nvidia-ml-py`，不包含 NVIDIA 驱动 |
-| `extra` | `btm`、`delta`、`procs`、`rclone`、`zstd`、`skillshare`、xxhash、fast-glob、chokidar |
+| `extra` | `btm`、`delta`、`procs`、`rclone`、`zstd`、`skillshare`、`wrangler`、`gh`、xxhash、fast-glob、chokidar |
 
 ## 检查代码和项目质量
 

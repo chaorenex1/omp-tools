@@ -10,7 +10,6 @@ import { prepare, restoreManager, snapshot, systemTools } from './pm';
 const runtime = await systemTools(process.env, tmpdir());
 const hasRuntime = Boolean(runtime.uv && runtime.bun && Number(runtime.python?.version.split('.')[1]) >= 11);
 const runtimePath = [...new Set(Object.values(runtime).map(t => dirname(t.path)))].join(delimiter);
-const canTestMissingSkillshare = hasRuntime && !Bun.which('skillshare', { PATH: runtimePath });
 const base = '[tools]\nuv = "latest"\npython = "3"\nbun = "latest"\n';
 const warn = (message: string) => { throw new Error(message); };
 
@@ -56,13 +55,33 @@ test.skipIf(!hasRuntime)('system executables skip installation and restored PM u
   });
 });
 
-test.skipIf(!canTestMissingSkillshare)('Skillshare installs on first invocation only and a failed command is not retried', async () => {
+test.skipIf(process.platform !== 'win32')('pm run reuses a Windows npm launcher even with automatic installation disabled', async () => {
+  await fixture(async (root) => {
+    const cwd = dirname(root);
+    await writeFile(join(cwd, 'wrangler.cmd'), '@echo off\r\necho existing %1\r\n');
+    const pm = createControl(root, warn, { ...process.env, PATH: cwd, OMP_PM_AUTO_INSTALL: '0' });
+    try {
+      expect(await pm.execute(['run', 'wrangler', '--version'], cwd)).toMatchObject({
+        stdout: expect.stringContaining('existing --version'), stderr: '',
+      });
+      expect(await pm.current()).toBeUndefined();
+    } finally { await pm.close(); }
+  });
+});
+
+for (const name of ['skillshare', 'wrangler', 'gh']) {
+  const missing = hasRuntime && !Bun.which(name, { PATH: runtimePath });
+  test.skipIf(!missing)(`${name} installs on first invocation only and a failed command is not retried`, () => firstRun(name));
+  test.skipIf(!missing)(`failed ${name} installation leaves the active environment usable`, () => failedInstall(name));
+}
+
+async function firstRun(name: string) {
   await fixture(async (root, mise, manifest) => {
     const cwd = dirname(root);
-    const local = join(cwd, 'skills cli');
+    const local = join(cwd, 'local cli');
     await mkdir(local);
     await writeFile(join(local, 'package.json'), JSON.stringify({
-      name: 'skillshare', version: '1.0.0', bin: { skillshare: 'cli.js' },
+      name, version: '1.0.0', bin: { [name]: 'cli.js' },
     }));
     const log = join(cwd, 'invocations');
     await writeFile(join(local, 'cli.js'), `#!/usr/bin/env node
@@ -72,9 +91,9 @@ if (process.argv[2] === 'fail') process.exit(2);
 `);
     await writeFile(mise, 'no native downloads');
     await writeFile(manifest, `${base}[vars]
-omp_group_extra = "skillshare"
-omp_javascript = ${JSON.stringify(`skillshare@file:${local.replace(/\\/g, '/')}`)}
-omp_exe_skillshare = "skillshare"
+omp_group_extra = "${name}"
+omp_javascript = ${JSON.stringify(`${name}@file:${local.replace(/\\/g, '/')}`)}
+omp_exe_${name} = "${name}"
 `);
     const system = { ...process.env, PATH: runtimePath, OMP_PM_AUTO_INSTALL: '1', BUN_INSTALL_CACHE_DIR: join(cwd, 'cache') };
     const pm = createControl(root, warn, system, manifest);
@@ -83,7 +102,7 @@ omp_exe_skillshare = "skillshare"
       expect(await pm.current()).toBeUndefined();
       const launch = (arg: string) => {
         const command = process.platform === 'win32'
-          ? [process.env.ComSpec!, '/d', '/c', 'skillshare', arg] : ['skillshare', arg];
+          ? [process.env.ComSpec!, '/d', '/c', name, arg] : [name, arg];
         return Bun.spawnSync(command, { cwd, env });
       };
       const result = launch('first invocation');
@@ -91,36 +110,37 @@ omp_exe_skillshare = "skillshare"
       expect(result.stdout.toString().trim()).toBe(cwd);
       const active = (await pm.current())!;
       expect(active.status.groups).toEqual([]);
-      expect(Bun.which('skillshare', { PATH: active.environment.PATH })).toBe(active.status.binaries.skillshare);
+      expect(Bun.which(name, { PATH: active.environment.PATH })).toBe(active.status.binaries[name]);
       expect(launch('fail').exitCode).toBe(2);
-      await pm.execute(['run', 'skillshare', 'next & last'], cwd);
+      await pm.execute(['run', name, 'next & last'], cwd);
       expect((await pm.current())?.status.native).toBe(active.status.native);
       expect((await Bun.file(log).text()).trim().split(/\r?\n/).map(line => JSON.parse(line)))
         .toEqual([['first invocation'], ['fail'], ['next & last']]);
       const existing = createControl(join(cwd, 'cold'), warn, {
-        ...system, PATH: [dirname(active.status.binaries.skillshare), runtimePath].join(delimiter), OMP_PM_AUTO_INSTALL: '0',
+        ...system, PATH: [dirname(active.status.binaries[name]), runtimePath].join(delimiter),
       }, manifest);
       try {
-        expect(await existing.execute(['run', 'skillshare', '--version'], cwd)).toMatchObject({ stdout: expect.stringContaining(cwd) });
+        expect(Bun.which(name, { PATH: (await existing.launcher()).PATH })).toBe(active.status.binaries[name]);
+        expect(await existing.execute(['run', name, '--version'], cwd)).toMatchObject({ stdout: expect.stringContaining(cwd) });
         expect(await existing.current()).toBeUndefined();
       } finally { await existing.close(); }
     } finally { await pm.close(); }
   });
-});
+}
 
-test.skipIf(!canTestMissingSkillshare)('failed Skillshare installation leaves the active environment usable', async () => {
+async function failedInstall(name: string) {
   await fixture(async (root, mise, manifest) => {
     await writeFile(mise, 'not a working installer');
-    await writeFile(manifest, `${base}"github:runkids/skillshare" = "1"\n[vars]\nomp_group_extra = "skillshare"\n`);
+    await writeFile(manifest, `${base}"github:example/${name}" = "1"\n[vars]\nomp_group_extra = "${name}"\n`);
     const pm = createControl(root, warn, { ...process.env, PATH: runtimePath, OMP_PM_AUTO_INSTALL: '1' }, manifest);
     try {
       const before = await pm.ready();
-      await expect(pm.execute(['run', 'skillshare', '--version'], root)).rejects.toThrow();
+      await expect(pm.execute(['run', name, '--version'], root)).rejects.toThrow();
       expect((await pm.current())?.status.native).toBe(before.status.native);
       expect(await pm.execute(['run', 'bun', '--version'], root)).toMatchObject({ stdout: expect.stringContaining(runtime.bun!.version) });
     } finally { await pm.close(); }
   });
-});
+}
 
 test.skipIf(!hasRuntime)('a forced rebuild is isolated and pinned, and unchanged native selections reuse it', async () => {
   await fixture(async (root, mise, manifest) => {

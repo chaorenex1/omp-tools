@@ -96,7 +96,7 @@ type PrepareOptions = {
   signal?: AbortSignal;
 };
 
-type ToolDeclaration = string | { version: string; [option: string]: unknown };
+type ToolDeclaration = string | { version: string;[option: string]: unknown };
 type MiseVersion = { installed: boolean; active: boolean; version: string; install_path: string };
 
 function pin(entry: ToolDeclaration, version: string): ToolDeclaration {
@@ -112,10 +112,10 @@ export async function prepare(root: string, warn: (message: string) => void, sys
   const text = await Bun.file(manifest).text();
   const packages = selectPackages(readCatalog(text), options.selection);
   const { tools: declarations = {}, vars } = Bun.TOML.parse(text) as {
-    tools?: Record<string, ToolDeclaration>; vars?: { omp_node_range?: string };
+    tools?: Record<string, ToolDeclaration>; vars?: Record<string, string>;
   };
-  const nodeRange = vars?.omp_node_range;
-  const nodeCompatible = (version: string) => !nodeRange || Bun.semver.satisfies(version.replace(/^v/, ''), nodeRange);
+  const nodeRanges = [vars?.omp_node_range, ...Object.keys(packages.javascript).map(name => vars?.[`omp_node_range_${name}`])];
+  const nodeCompatible = (version: string) => nodeRanges.every(range => !range || Bun.semver.satisfies(version.replace(/^v/, ''), range));
   const nativeRoot = join(home, 'native');
   await mkdir(nativeRoot, { recursive: true });
   const realRoot = await realpath(root);
@@ -241,7 +241,9 @@ export async function prepare(root: string, warn: (message: string) => void, sys
     NODE_PATH: modules,
   };
   Object.assign(binaries, packageBinaries);
-  const status = { platform: target.id, mise: bin, manifest, tools, binaries, venv, modules, native, nativePaths: nativeDirs, versions, systemVersions,
-    python: packages.python, javascript: packages.javascript, groups: packages.groups };
+  const status = {
+    platform: target.id, mise: bin, manifest, tools, binaries, venv, modules, native, nativePaths: nativeDirs, versions, systemVersions,
+    python: packages.python, javascript: packages.javascript, groups: packages.groups
+  };
   return restoreManager(status, environment, system);
 }

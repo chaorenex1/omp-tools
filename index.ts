@@ -51,7 +51,7 @@ function runText(result: RunResult) {
   return [result.stdout, result.stderr].filter(Boolean).join('\n') || 'Exit 0';
 }
 
-export default function (pi: ExtensionAPI) {
+export default function(pi: ExtensionAPI) {
   const root = join(dirname(getAgentDir()), 'pm');
   const system = { ...process.env };
   if (system.OMP_PM_ROOT === root && system.OMP_PM_SYSTEM_PATH !== undefined) system.PATH = system.OMP_PM_SYSTEM_PATH;
@@ -81,9 +81,9 @@ export default function (pi: ExtensionAPI) {
       } else if (key === 'PATH' || key === 'PYTHONPATH' || key === 'NODE_PATH') {
         const original = new Set((system[key] ?? (key === 'PATH' ? system.Path : undefined))?.split(delimiter));
         const additions = value.split(delimiter).filter(path => !original.has(path) &&
-          !(key === 'PATH' && privatePythonBin && !relative(privatePythonBin, path)));
+          !(key === 'PATH' && (path === control.fallback || (privatePythonBin && !relative(privatePythonBin, path)))));
         const current = inherited(key);
-        const parts = key === 'PATH' ? [...additions, current] : [current, ...additions];
+        const parts = key === 'PATH' ? [...additions, current, control.fallback] : [current, ...additions];
         overlay[key] = [...new Set(parts.filter((part): part is string => part !== undefined))].join(delimiter);
       }
     }
@@ -181,7 +181,7 @@ export default function (pi: ExtensionAPI) {
       'Use grep for text; prefer AST over regex for code structure: ast_grep/ast_edit when enabled, omp_ast / omp-ast in Eval. For combined rules see pm help ast.',
       active.includes('lsp')
         ? 'Use LSP for definitions, references and semantic renames. Check post-edit diagnostics.' +
-          (active.includes('pm') ? ' For definition/type guards use pm action refactor: preview, review diffs, then apply the token.' : '')
+        (active.includes('pm') ? ' For definition/type guards use pm action refactor: preview, review diffs, then apply the token.' : '')
         : 'LSP disabled: no semantic guards or post-edit LSP checks. Do not infer symbol identity from text.',
       'For batch edits review the formatted preview before apply; check rollback conflicts and recoveryPath on failure. Optional: LibCST to preserve Python comments and spacing, ts-morph for TypeScript projects.',
     ];
@@ -253,8 +253,10 @@ export default function (pi: ExtensionAPI) {
         .passthrough().nullable().optional(),
       guard: pi.zod.object({
         capture: pi.zod.string().min(1), type: pi.zod.string().min(1).optional(),
-        definition: pi.zod.object({ path: pi.zod.string().min(1), line: pi.zod.number().int().positive(),
-          column: pi.zod.number().int().positive().optional() }).strict().optional(),
+        definition: pi.zod.object({
+          path: pi.zod.string().min(1), line: pi.zod.number().int().positive(),
+          column: pi.zod.number().int().positive().optional()
+        }).strict().optional(),
       }).strict().nullable().optional(),
     }),
     async execute(_id, { action, args, packages, groups, argv, rule, guard, paths }, signal, _update, ctx) {

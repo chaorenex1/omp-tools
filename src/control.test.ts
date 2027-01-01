@@ -6,7 +6,7 @@ import { join, relative } from 'node:path';
 import { createControl } from './control';
 import { target } from './mise';
 import { registry, view } from './registry';
-import { readCatalog } from './catalog';
+import { readCatalog, selectPackages } from './catalog';
 
 test('cold status, disabled groups and AST discovery never prepare mise or execute PATH tools', async () => {
   const root = await mkdtemp(join(tmpdir(), 'omp cold '));
@@ -32,6 +32,12 @@ test('cold status, disabled groups and AST discovery never prepare mise or execu
     expect(await query('info', 'skillshare')).toMatchObject({
       id: 'github:runkids/skillshare', commands: ['skillshare'], status: 'disabled', groups: ['extra'],
     });
+    expect(await query('info', 'gh')).toMatchObject({
+      id: 'aqua:cli/cli', commands: ['gh'], status: 'disabled', groups: ['extra'],
+    });
+    expect(await query('info', 'wrangler')).toMatchObject({
+      id: 'wrangler', commands: ['wrangler'], status: 'disabled', groups: ['extra'],
+    });
     expect(await query('ast', 'info', 'rs')).toMatchObject({ name: 'rust', installed: false });
     expect(await query('ast', 'installed')).toEqual([]);
     expect(await query('lang', 'info', '.TS')).toMatchObject({
@@ -51,7 +57,9 @@ test('cold status, disabled groups and AST discovery never prepare mise or execu
     expect(await query()).toMatchObject({ state: 'not-installed' });
     expect(existsSync(join(root, target.id))).toBe(false);
     await expect(query('ensure', 'ruff')).rejects.toThrow('pm install ruff');
-    await expect(query('run', 'skillshare', '--version')).rejects.toThrow('pm install skillshare');
+    for (const command of ['skillshare', 'gh', 'wrangler']) {
+      await expect(query('run', command, '--version')).rejects.toThrow(`pm install ${command}`);
+    }
     await expect(query('lang', 'ensure', 'python', 'format')).rejects.toThrow('disabled');
     await expect(query('ast', 'install', 'invalid')).rejects.toThrow('Unknown AST');
     await expect(query('install', 'unknown')).rejects.toThrow('Unknown PM');
@@ -59,6 +67,15 @@ test('cold status, disabled groups and AST discovery never prepare mise or execu
     expect(await query('status')).toMatchObject({ state: 'not-installed', selection: { excluded: [] } });
     expect(existsSync(join(root, target.id, 'mise'))).toBe(false);
   } finally { await pm.close(); await rm(root, { force: true, recursive: true }); }
+});
+
+test('selecting Wrangler pulls in Node but not GitHub CLI or the rest of extra', async () => {
+  const catalog = readCatalog(await readFile(join(import.meta.dir, '..', 'mise.toml'), 'utf8'));
+  const tools = selectPackages(catalog, { groups: [], packages: ['wrangler'], excluded: [] });
+  expect(tools.binaries.get('node')).toEqual(['node']);
+  expect(tools.packageCommands.get('wrangler')).toEqual(['wrangler']);
+  expect(tools.binaries.has('aqua:cli/cli')).toBe(false);
+  expect(tools.binaries.has('github:runkids/skillshare')).toBe(false);
 });
 
 test('clean and gc never follow a storage link outside a relative PM root', async () => {
