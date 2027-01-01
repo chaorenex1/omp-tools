@@ -41,7 +41,8 @@ function limit(value, ceiling, name) {
 }
 
 function canonicalRoot(root) {
-  const full = fs.realpathSync(root);
+  // Match the host's async realpath, including expansion of Windows 8.3 names.
+  const full = fs.realpathSync.native(root);
   if (!fs.statSync(full).isDirectory()) throw new Error("Workspace root must be a directory");
   return full;
 }
@@ -63,7 +64,7 @@ function pathKey(value) {
 
 function checkedEntry(full, label, directory) {
   const stat = fs.lstatSync(full);
-  if (!(directory ? stat.isDirectory() : stat.isFile()) || pathKey(fs.realpathSync(full)) !== pathKey(full)) {
+  if (!(directory ? stat.isDirectory() : stat.isFile()) || pathKey(fs.realpathSync.native(full)) !== pathKey(full)) {
     throw new Error(`Not a regular workspace ${directory ? "directory" : "file"}: ${label}`);
   }
   return stat;

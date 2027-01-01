@@ -208,10 +208,12 @@ test("post-processing rejects out-of-scope paths and reports a missing server wi
 
 test("a stale Eval receipt never checks newer bytes or rewrites a file", async () => {
   const root = fixture(), receipts = fixture();
-  // Eval receipts use the canonical workspace even when the temp directory is an alias.
-  const path = join(fs.realpathSync(root), "new.py");
+  write(root, "new.py", "x=1");
+  const plan = preview(root, [edit("new.py", 2, 3, "2")], { format: false });
+  const [file] = plan.files;
+  const receipt = { path: join(plan.root, file.path), sha256: file.resultSha256, formatter: file.formatter };
+  write(receipts, "py-1.json", JSON.stringify([receipt]));
   write(root, "new.py", "changed=2");
-  write(receipts, "py-1.json", JSON.stringify([{ path, sha256: "old", formatter: "disabled" }]));
   const event = { toolName: "eval", input: { language: "py" } };
   const result = await afterEdit(root, event, receipts, true);
   expect(result?.results[0].diagnostics).toContain("file changed");
