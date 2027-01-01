@@ -1,0 +1,320 @@
+[tools]
+# PM prefers the existing executable. Use prebuilt backends, never Conda or Cargo.
+uv = "latest"
+python = "3"
+bun = "latest"
+
+# Inspect. Newer tokei releases do not publish standalone executables.
+"aqua:sharkdp/hyperfine" = "2.0.0"
+"aqua:fastfetch-cli/fastfetch" = "2.74.0"
+"aqua:bootandy/dust" = "1.2.8"
+"aqua:XAMPPRocky/tokei" = { version = "12.1.2", os = ["windows/x64", "macos/x64", "linux"] }
+
+# Observe and compare.
+"aqua:watchexec/watchexec" = "2.10.0"
+"github:dalance/procs" = { version = "0.14.12", os = ["windows/x64", "macos", "linux"] }
+"aqua:ClementTsang/bottom" = "0.16.1"
+"aqua:Wilfred/difftastic" = "0.72.0"
+"aqua:dandavison/delta" = { version = "0.26.3", os = ["windows/x64", "macos/arm64", "linux"] }
+
+# Snapshot and archives.
+"aqua:restic/restic" = { version = "0.20.0", os = ["windows/x64", "macos", "linux"] }
+"aqua:rclone/rclone" = "1.76.1"
+"aqua:ip7z/7zip" = "26.07"
+"github:facebook/zstd" = { version = "1.6.0", os = ["windows"], platforms.windows-x64.asset_pattern = "zstd-v1.6.0-win64.zip", platforms.windows-arm64.asset_pattern = "zstd-v1.6.0-win-arm64.zip" }
+
+# Code. GitHub selects the musl Biome binary on Alpine. No native Windows ARM64 shell tools.
+"aqua:astral-sh/ruff" = "0.17.8"
+"github:biomejs/biome" = { version = "2.6.12", version_prefix = "@biomejs/biome@", bin = "biome" }
+"aqua:crate-ci/typos" = "1.54.0"
+"aqua:rhysd/actionlint" = "1.7.12"
+"aqua:koalaman/shellcheck" = { version = "0.12.0", os = ["windows/x64", "macos", "linux"] }
+"aqua:mvdan/sh" = { version = "3.15.0", os = ["windows/x64", "macos", "linux"] }
+
+# Optional language runtimes. Both install from prebuilt archives.
+node = "24.24.0"
+go = "1.27.5"
+
+# Quality. Use the standalone executable rather than the npm launcher.
+"github:kucherenko/jscpd" = "5.5.0"
+
+# Data. GitHub selects DuckDB's musl archive on Alpine; Aqua selects glibc.
+"aqua:mikefarah/yq" = { version = "4.55.1", os = ["windows/x64", "macos", "linux"] }
+"aqua:johnkerl/miller" = { version = "6.25.0", os = ["windows/x64", "macos", "linux"] }
+"github:duckdb/duckdb" = { version = "2.0.1", matching = "duckdb-cli-" }
+
+# Media. Linux ImageMagick requires system libgomp.so.1. ExifTool stays system-only.
+"aqua:ImageMagick/ImageMagick" = { version = "7.1.2-39", os = ["windows", "macos/arm64", "linux"] }
+"github:oschwartz10612/poppler-windows" = { version = "26.09.0-0", os = ["windows/x64"], strip_components = 1, bin_path = "Library/bin" }
+
+[tools."github:BtbN/FFmpeg-Builds"]
+version = "latest"
+os = ["windows", "linux"]
+strip_components = 1
+bin_path = "bin"
+platforms.windows-x64.asset_pattern = "ffmpeg-n9.1-*-win64-lgpl-9.1.zip"
+platforms.windows-arm64.asset_pattern = "ffmpeg-n9.1-*-winarm64-lgpl-9.1.zip"
+platforms.linux-x64.asset_pattern = "ffmpeg-n9.1-*-linux64-lgpl-9.1.tar.xz"
+platforms.linux-arm64.asset_pattern = "ffmpeg-n9.1-*-linuxarm64-lgpl-9.1.tar.xz"
+
+[tools."github:rust-lang/rust-analyzer"]
+version = "2026-12-28"
+matching_regex = '^rust-analyzer-.*\.(gz|zip)$'
+platforms.linux-x64.rename_exe = { "rust-analyzer-*" = "rust-analyzer" }
+platforms.linux-arm64.rename_exe = { "rust-analyzer-*" = "rust-analyzer" }
+platforms.macos-x64.rename_exe = { "rust-analyzer-*" = "rust-analyzer" }
+platforms.macos-arm64.rename_exe = { "rust-analyzer-*" = "rust-analyzer" }
+
+[settings]
+node.compile = false
+node.default_packages_file = ""
+go.default_packages_file = ""
+
+[vars]
+# OMP PM only: enable optional sets here, e.g. "media vision data". Restart OMP to sync.
+# Lists use the final part of the tool ID or the distribution name, not command aliases.
+omp_groups = ""
+# Capabilities are discoverable even when the corresponding install group is disabled.
+omp_cap_base = "uv python bun"
+omp_cap_inspect = "hyperfine fastfetch dust tokei psutil py-cpuinfo charset-normalizer"
+omp_cap_observe = "watchexec watchfiles psutil procs bottom chokidar"
+omp_cap_compare = "difftastic deepdiff rapidfuzz pillow numpy diff pixelmatch pngjs fast-deep-equal FFmpeg-Builds"
+omp_cap_snapshot = "restic 7zip blake3 pathspec picomatch rclone zstd xxhash"
+omp_cap_code = "ast-grep-py @ast-grep/napi @ast-grep/lang-python"
+omp_builtin_code = "ast_grep ast_edit lsp"
+omp_desc_base = "System runtimes and package managers"
+omp_desc_inspect = "System, files and metadata"
+omp_desc_observe = "Processes and file watching"
+omp_desc_compare = "Structured, text and image differences"
+omp_desc_snapshot = "Backups, archives and hashing"
+omp_desc_code = "AST search and rewriting, lint and format"
+omp_desc_quality = "Complexity, duplicates and dependencies"
+omp_desc_media = "Audio, video and PDF"
+omp_desc_vision = "Computer vision"
+omp_desc_data = "Structured data"
+omp_desc_gpu = "GPU telemetry"
+omp_desc_profile = "Python profiling"
+omp_desc_extra = "Additional command-line and file utilities"
+
+# Individual tools: shown by info, search and capabilities, not in the startup prompt.
+omp_desc_uv = "Resolve Python dependencies and manage virtual environments"
+omp_desc_python = "Run Python scripts in the PM environment"
+omp_desc_bun = "Run JavaScript and TypeScript and manage npm packages"
+omp_desc_hyperfine = "Benchmark commands across repeated runs"
+omp_desc_fastfetch = "Summarize operating system and hardware"
+omp_desc_dust = "Find directories consuming disk space"
+omp_desc_tokei = "Count source lines by language"
+omp_desc_psutil = "Inspect CPU, memory, disks and running processes"
+omp_desc_py-cpuinfo = "Read CPU model and instruction flags"
+omp_desc_charset-normalizer = "Detect text encodings"
+omp_desc_watchexec = "Rerun a command when files change"
+omp_desc_watchfiles = "Watch filesystem events from Python"
+omp_desc_chokidar = "Watch filesystem events from JavaScript"
+omp_desc_procs = "List and filter running processes"
+omp_desc_bottom = "Monitor resource use in a terminal dashboard"
+omp_desc_difftastic = "Compare source files by syntax tree"
+omp_desc_delta = "Render Git patches with syntax highlighting"
+omp_desc_diff = "Compute text differences and patches in JavaScript"
+omp_desc_deepdiff = "Compare nested Python objects and report changed paths"
+omp_desc_fast-deep-equal = "Check equality of nested JavaScript values"
+omp_desc_rapidfuzz = "Rank approximate text matches"
+omp_desc_numpy = "Calculate differences between numeric arrays"
+omp_desc_pillow = "Decode, transform and compare images in Python"
+omp_desc_pixelmatch = "Compare image pixels with a tolerance"
+omp_desc_pngjs = "Read and write PNG pixel buffers in JavaScript"
+omp_desc_restic = "Create and restore deduplicated backup snapshots"
+omp_desc_rclone = "Copy or synchronize files across storage providers"
+omp_desc_7zip = "Create, inspect and extract archives"
+omp_desc_zstd = "Compress and decompress Zstandard files"
+omp_desc_blake3 = "Calculate BLAKE3 file and content digests"
+omp_desc_xxhash = "Generate fast non-cryptographic checksums"
+omp_desc_pathspec = "Filter paths with Git ignore patterns in Python"
+omp_desc_picomatch = "Match paths against glob patterns in JavaScript"
+omp_desc_fast-glob = "Find files with JavaScript glob patterns"
+omp_desc_papaparse = "Parse and serialize CSV in JavaScript"
+
+omp_desc_ast_grep = "Search source by syntax patterns and captures"
+omp_desc_ast_edit = "Stage structural edits for review before applying"
+omp_desc_lsp = "Resolve definitions, references, symbol renames and diagnostics"
+omp_desc_ast-grep-py = "Query and rewrite syntax trees from Python"
+"omp_desc_@ast-grep/napi" = "Query and rewrite syntax trees from JavaScript"
+"omp_desc_@ast-grep/lang-python" = "Parse Python with the JavaScript AST binding"
+"omp_desc_@ast-grep/lang-go" = "Parse Go with the JavaScript AST binding"
+"omp_desc_@ast-grep/lang-rust" = "Parse Rust with the JavaScript AST binding"
+omp_desc_ruff = "Format and lint Python; serve editor diagnostics"
+omp_desc_biome = "Format and lint JavaScript, TypeScript and JSON"
+omp_desc_typos = "Check spelling in identifiers and prose"
+omp_desc_actionlint = "Validate GitHub Actions workflows"
+omp_desc_shellcheck = "Find shell script errors and portability issues"
+omp_desc_sh = "Format shell scripts"
+omp_desc_node = "Run Node.js command-line programs"
+omp_desc_go = "Build and test Go code and format it with gofmt"
+omp_desc_rust-analyzer = "Provide Rust language intelligence via LSP"
+omp_desc_pyright = "Check Python types and provide language services"
+omp_desc_basedpyright = "Check Python types with stricter defaults and provide language services"
+omp_desc_typescript = "Compile and type-check TypeScript"
+omp_desc_typescript-language-server = "Expose TypeScript project intelligence over LSP"
+omp_desc_libcst = "Transform Python while preserving comments and whitespace"
+omp_desc_ts-morph = "Refactor TypeScript projects using the compiler API"
+omp_desc_jscpd = "Find duplicated code blocks"
+omp_desc_lizard = "Measure function length and cyclomatic complexity"
+omp_desc_knip = "Find unused files, exports and dependencies"
+omp_desc_dependency-cruiser = "Visualize imports and check dependency rules"
+
+omp_desc_FFmpeg-Builds = "Probe, convert and filter audio and video"
+omp_desc_ImageMagick = "Convert, resize and compare images from the command line"
+omp_desc_poppler-windows = "Extract text from PDF documents"
+omp_desc_soundfile = "Read and write audio samples in Python"
+omp_desc_scikit-image = "Segment images and measure image similarity"
+omp_desc_scipy = "Analyze signals and scientific data"
+omp_desc_opencv-python-headless = "Analyze images and video frames without a GUI"
+omp_desc_yq = "Query and edit YAML and other structured text"
+omp_desc_miller = "Transform tabular data streams from the command line"
+omp_desc_duckdb = "Query CSV, JSON and Parquet files with SQL"
+omp_desc_polars = "Process data frames with lazy queries"
+omp_desc_openpyxl = "Read and edit Excel workbooks"
+omp_desc_pyyaml = "Parse and emit YAML in Python"
+omp_desc_lxml = "Parse XML and HTML and run XPath queries"
+omp_desc_msgpack = "Encode and decode MessagePack data"
+omp_desc_nvidia-ml-py = "Read NVIDIA GPU utilization and memory counters"
+omp_desc_py-spy = "Sample a running Python process for CPU profiling"
+omp_desc_memory-profiler = "Measure Python memory use by line"
+
+# TypeScript and JavaScript grammars ship with napi. Only the additional grammars are opt-in.
+omp_ast_python = "@ast-grep/lang-python"
+omp_ast_typescript = ""
+omp_ast_javascript = ""
+omp_ast_tsx = ""
+omp_ast_jsx = ""
+omp_imports = """
+py-cpuinfo=cpuinfo pillow=PIL py-spy=- nvidia-ml-py=pynvml
+scikit-image=skimage opencv-python-headless=cv2 pyyaml=yaml
+"""
+omp_extensions = "python=py,pyi typescript=ts,mts,cts javascript=js,cjs,mjs tsx=tsx jsx=jsx rust=rs go=go"
+omp_native_python = "python typescript javascript jsx tsx go rust"
+omp_native_js = "typescript javascript tsx jsx"
+omp_ast_go = "@ast-grep/lang-go"
+omp_ast_rust = "@ast-grep/lang-rust"
+omp_group_grammars = "@ast-grep/lang-go @ast-grep/lang-rust"
+omp_desc_grammars = "Additional AST grammars"
+
+# A capability does not enable its group. Each comma list is ordered by preference.
+omp_lang_python = "format=ruff lint=ruff lsp=pyright,basedpyright,ruff runtime=python refactor=libcst"
+omp_lang_typescript = "format=biome lint=biome lsp=typescript-language-server runtime=node,typescript refactor=ts-morph"
+omp_lang_javascript = "format=biome lint=biome lsp=typescript-language-server runtime=node,typescript refactor=ts-morph"
+omp_lang_tsx = "format=biome lint=biome lsp=typescript-language-server runtime=node,typescript refactor=ts-morph"
+omp_lang_jsx = "format=biome lint=biome lsp=typescript-language-server runtime=node,typescript refactor=ts-morph"
+# Official gopls releases have no binaries. Current rustfmt ships only as a Rust component.
+omp_lang_go = "format=gofmt lsp=system:gopls runtime=go"
+omp_lang_rust = "format=system:rustfmt lsp=rust-analyzer"
+
+omp_group_lang-python = "pyright basedpyright"
+omp_desc_lang-python = "Python language servers and type checking"
+omp_group_lang-node = "node"
+omp_desc_lang-node = "Node.js runtime for CLI launchers"
+omp_group_lang-web = "typescript typescript-language-server"
+omp_desc_lang-web = "JavaScript and TypeScript compiler and language server"
+omp_group_lang-go = "go"
+omp_desc_lang-go = "Go runtime and gofmt"
+omp_group_lang-rust = "rust-analyzer"
+omp_desc_lang-rust = "Standalone Rust language server"
+omp_group_refactor = "libcst ts-morph"
+omp_desc_refactor = "Python and TypeScript refactoring libraries"
+# typescript-language-server 5.1.3 needs Node >=20. Never replace an older system Node.
+omp_node_range = ">=20"
+omp_requires_pyright = "node"
+omp_requires_typescript = "node"
+omp_requires_typescript-language-server = "node typescript"
+
+omp_group_code = "ruff biome typos actionlint shellcheck sh"
+omp_group_quality = "jscpd knip lizard dependency-cruiser"
+omp_group_media = "FFmpeg-Builds ImageMagick poppler-windows soundfile"
+omp_group_vision = "scikit-image scipy opencv-python-headless"
+omp_group_data = "yq miller duckdb polars openpyxl pyyaml lxml msgpack"
+omp_group_gpu = "nvidia-ml-py"
+omp_group_profile = "py-spy memory-profiler"
+omp_group_extra = "bottom delta procs rclone zstd xxhash fast-glob chokidar"
+
+# No matching prebuilt asset, native loader or bundled shared library for these targets.
+omp_skip_musl = "FFmpeg-Builds ImageMagick py-spy opencv-python-headless soundfile ast-grep-py"
+omp_skip_windows_arm64 = "ast-grep-py @ast-grep/lang-python @ast-grep/lang-go @ast-grep/lang-rust"
+omp_skip_linux_arm64_musl = "fastfetch tokei difftastic delta procs rust-analyzer"
+omp_skip_macos_x64 = "libcst"
+omp_skip_macos = "nvidia-ml-py"
+
+omp_exe_sh = "shfmt"
+omp_exe_difftastic = "difft"
+omp_exe_bottom = "btm"
+omp_exe_miller = "mlr"
+omp_exe_7zip_linux = "7zzs"
+omp_exe_7zip_macos = "7zz"
+omp_exe_7zip_windows = "7za"
+omp_exe_ImageMagick = "magick"
+omp_exe_poppler-windows = "pdftotext"
+omp_exe_FFmpeg-Builds = "ffmpeg ffprobe"
+omp_exe_ruff = "ruff"
+omp_exe_biome = "biome"
+omp_exe_node = "node"
+omp_exe_go = "go gofmt"
+omp_exe_rust-analyzer = "rust-analyzer"
+omp_exe_pyright = "pyright pyright-langserver"
+omp_exe_basedpyright = "basedpyright basedpyright-langserver"
+omp_exe_typescript = "tsc tsserver"
+omp_exe_typescript-language-server = "typescript-language-server"
+
+# Wheel-only installs. Windows ARM64 has PyYAML wheels starting at CPython 3.12.
+omp_python = """
+ast-grep-py==0.51.4
+psutil>=7,<8
+py-cpuinfo==9.0.0
+charset-normalizer>=3.4,<4
+watchfiles>=1,<2
+pillow>=11,<14
+numpy>=2,<3
+deepdiff>=8,<10
+rapidfuzz>=3,<5
+blake3>=1,<2
+pathspec>=0.12,<2
+xxhash>=3,<5
+py-spy==0.4.4
+memory-profiler==0.61.0
+lizard==1.26.3
+nvidia-ml-py>=12
+scikit-image>=0.24
+scipy>=1.13
+opencv-python-headless>=4.10
+soundfile>=0.13
+polars>=1
+openpyxl>=3.1,<4
+pyyaml>=6,<7; python_version >= "3.12" or sys_platform != "win32" or platform_machine != "ARM64"
+lxml>=5,<7
+msgpack>=1,<2
+basedpyright==1.40.3
+# LibCST 1.9.0 has musllinux arm64 wheels for CPython 3.11–3.15. The active
+# YAML dependency has no Windows ARM64 wheel on CPython 3.11 and 3.13.
+libcst==1.9.0; python_version >= "3.11" and python_version < "3.16" and (sys_platform != "win32" or platform_machine != "ARM64" or python_version == "3.12" or python_version >= "3.14")
+"""
+
+# Compiled OMP Eval needs root entries for nested main files.
+omp_bundle = "diff pngjs fast-glob ts-morph"
+omp_javascript = """
+@ast-grep/napi@0.51.4
+@ast-grep/lang-python@0.0.7
+@ast-grep/lang-go@0.0.7
+@ast-grep/lang-rust@0.0.8
+fast-deep-equal@3.1.3
+papaparse@5.7.2
+picomatch@4.0.4
+diff@10.0.1
+pixelmatch@8.0.0
+pngjs@7.0.0
+chokidar@6.0.1
+fast-glob@3.3.3
+# Without Node, use `bun --bun run knip` and `bun --bun run depcruise`.
+knip@6.59.0
+dependency-cruiser@18.9.1
+pyright@1.1.414
+typescript@5.9.3
+typescript-language-server@5.1.3
+ts-morph@29.1.1
+"""

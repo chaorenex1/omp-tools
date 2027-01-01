@@ -1,0 +1,21 @@
+{
+  "name": "omp-tools",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "omp": { "extensions": ["./index.ts"] },
+  "scripts": {
+    "test": "bun test",
+    "smoke": "bun scripts/smoke.ts",
+    "smoke:omp": "bun scripts/omp-smoke.ts",
+    "smoke:discovery": "bun scripts/omp-smoke.ts --discovery",
+    "smoke:recovery": "bun scripts/recovery.ts",
+    "check": "tsc --noEmit --strict --allowJs --skipLibCheck --module preserve --target esnext index.ts src/cli.ts src/pm.test.ts src/catalog.test.ts src/control.test.ts src/capabilities.test.ts src/help.test.ts src/host.test.ts src/activation.test.ts scripts/smoke.ts scripts/recovery.ts scripts/ast-platforms.ts scripts/language-platforms.ts scripts/rules.test.ts scripts/semantic.test.ts scripts/omp-smoke.ts"
+  },
+  "devDependencies": {
+    "@oh-my-pi/pi-coding-agent": "19.9.1",
+    "@oh-my-pi/pi-utils": "19.9.1",
+    "@types/bun": "1.4.4",
+    "typescript": "5.9.3"
+  }
+}
