@@ -7,6 +7,7 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join, relative } from 'node:path';
 import { createControl, runtimeModules } from './src/control';
+import { display } from './src/display';
 import { linkEvalPackages } from './src/eval-packages';
 import type { Manager } from './src/pm';
 import { afterEdit } from './src/post-edit';
@@ -224,21 +225,22 @@ export default function (pi: ExtensionAPI) {
       try {
         const args = commandArgs(text);
         const result = await execute(args, ctx);
-        ctx.ui.notify(args[0] === 'run' ? runText(result as RunResult) : JSON.stringify(result, null, 2), 'info');
+        ctx.ui.notify(args[0] === 'run' ? runText(result as RunResult) : display(args[0], result, true), 'info');
       } catch (error) {
         ctx.ui.notify(`PM: ${message(error)}`, 'error');
       }
     },
   });
 
-  const strings = pi.zod.array(pi.zod.string()).optional();
+  const strings = pi.zod.array(pi.zod.string()).nullable().optional();
   pi.registerTool({
     name: 'pm',
     label: 'OMP tools',
     // Keep the host action separate from the executable named pm on the Bash PATH.
     loadMode: 'essential',
     approval: 'exec',
-    description: 'Inspect or manage the shared OMP tool environment. No parameters gives offline status. ' +
+    description: 'Inspect or manage the shared OMP tool environment. No parameters gives offline status. Omit unused fields or pass null. ' +
+      'Status, sync and list show summaries; use info NAME for details or Bash for full JSON. ' +
       'Start with capabilities [task|language] or help [topic] for offline guidance (optional argument in args). ' +
       'Other actions: list, groups, info, which, search, status, install, ensure, remove, sync, ast, lang, doctor, ' +
       'repair, reinstall, outdated, update, rollback, clean, gc, run. Pass CLI arguments in args; ' +
@@ -246,25 +248,31 @@ export default function (pi: ExtensionAPI) {
       'Host action refactor: preview with relative file paths, rule {language,pattern,where?,replacement}, guard {capture,definition? (1-based),type?}. ' +
       'Review all diffs before using action refactor with only args ["apply", token].',
     parameters: pi.zod.object({
-      action: pi.zod.string().min(1).optional(), args: strings, packages: strings, groups: strings, argv: strings,
+      action: pi.zod.string().min(1).nullable().optional(), args: strings, packages: strings, groups: strings, argv: strings,
       paths: strings, rule: pi.zod.object({ language: pi.zod.string(), replacement: pi.zod.string() })
-        .passthrough().optional(),
+        .passthrough().nullable().optional(),
       guard: pi.zod.object({
         capture: pi.zod.string().min(1), type: pi.zod.string().min(1).optional(),
         definition: pi.zod.object({ path: pi.zod.string().min(1), line: pi.zod.number().int().positive(),
           column: pi.zod.number().int().positive().optional() }).strict().optional(),
-      }).strict().optional(),
+      }).strict().nullable().optional(),
     }),
     async execute(_id, { action, args, packages, groups, argv, rule, guard, paths }, signal, _update, ctx) {
+      // Some providers fill every field, including an empty rule and its required guard.
+      const emptyRule = rule && Object.values(rule).every(value => value === '');
+      const hasSelection = packages?.length || groups?.length;
       if (action === 'refactor') {
-        if (argv || packages || groups) throw new Error('Refactor does not take PM package or command arguments');
+        if (argv?.length || hasSelection) throw new Error('Refactor does not take PM package or command arguments');
         await refresh(ctx);
-        const result = await refactor.run(ctx.cwd, { args, paths, rule, guard }, pi.getActiveTools().includes('lsp'), signal);
+        const result = await refactor.run(ctx.cwd, {
+          args: args?.length ? args : undefined, paths: paths?.length ? paths : undefined,
+          rule: emptyRule ? undefined : rule ?? undefined, guard: emptyRule ? undefined : guard ?? undefined,
+        }, pi.getActiveTools().includes('lsp'), signal);
         return { content: [{ type: 'text', text: JSON.stringify(result) }], details: result };
       }
-      if (rule || guard || paths) throw new Error('Use action refactor for rules and guards');
-      if (argv && (action || args || packages || groups)) throw new Error('Use argv or action/args, not both');
-      if (!action && (args?.length || packages?.length || groups?.length)) throw new Error('Specify a PM action');
+      if (paths?.length || (!emptyRule && (rule || guard))) throw new Error('Use action refactor for rules and guards');
+      if (argv?.length && (action || args?.length || hasSelection)) throw new Error('Use argv or action/args, not both');
+      if (!action && (args?.length || hasSelection)) throw new Error('Specify a PM action');
       const words = argv?.length ? ['run', ...argv] : action
         ? [action, ...(args ?? []), ...(packages ?? []), ...(groups ?? []).flatMap((group: string) => ['--group', group])]
         : [];
@@ -273,7 +281,7 @@ export default function (pi: ExtensionAPI) {
         const run = result as RunResult;
         return { content: [{ type: 'text', text: runText(run) }], details: { ...run, exitCode: 0 } };
       }
-      return { content: [{ type: 'text', text: JSON.stringify(result) }], details: result };
+      return { content: [{ type: 'text', text: display(words[0], result) }], details: result };
     },
   });
 }

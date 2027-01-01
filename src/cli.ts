@@ -14,7 +14,12 @@ try {
   if (args[0] === 'run' && result && typeof result === 'object' && 'stdout' in result && 'stderr' in result) {
     process.stdout.write(String(result.stdout));
     process.stderr.write(String(result.stderr));
-  } else console.log(JSON.stringify(result));
+  } else if (args[0] === 'list' && Array.isArray(result)) {
+    console.log(`[${result.map(item => JSON.stringify(item)).join(',\n')}]`);
+  } else {
+    const status = result && typeof result === 'object' && 'state' in result;
+    console.log(JSON.stringify(result, null, status ? 2 : undefined));
+  }
 } catch (error) {
   console.error(error instanceof Error ? error.message : error);
   process.exitCode = 1;

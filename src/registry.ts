@@ -108,8 +108,8 @@ export function view(data: ReturnType<typeof registry>, state: State, home: stri
     const broken = active && (!existsSync(active.status.mise) ||
       !interpreter || !existsSync(interpreter) ||
       Object.values(active.status.binaries).some(path => !existsSync(path)) || Object.values(installed).some(r => !existsSync(r.path)));
-    return { platform: target.id, manifest, selection, stale, active: active?.status, previous: previous?.status, failure,
-      installed, state: busy ? 'preparing' : !active ? 'not-installed' : broken ? 'broken' : 'available' };
+    return { state: busy ? 'preparing' : !active ? 'not-installed' : broken ? 'broken' : 'available',
+      platform: target.id, failure, stale, manifest, selection, active: active?.status, previous: previous?.status, installed };
   }
   function ast(name?: string) {
     const list = data.languages.map(lang => {

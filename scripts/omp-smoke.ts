@@ -124,12 +124,31 @@ py = pm('capabilities', 'py')
 assert py['topic'] == 'python'
 assert 'libcst' in str(py['capabilities']).lower()
 assert 'from omp_rules import search, preview_matches' in pm('help', 'ast')['examples']['py']['preview']`),
-    { label: 'PM remains cold', tool: 'pm', args: { action: 'status' }, check(text) {
-      const status = JSON.parse(text);
-      assert.equal(status.state, 'not-installed');
-      assert.deepEqual(status.installed, {});
-      assert.equal(status.failure, undefined);
+    { label: 'PM status with schema-filled fields stays offline', tool: 'pm', args: {
+      action: 'status', args: [], packages: [], groups: [], argv: [], paths: [],
+      rule: { language: '', replacement: '' }, guard: { capture: 'x', type: 'x', definition: { path: 'x', line: 1, column: 1 } },
+    }, check(text) {
+      assert.match(text, /not-installed/);
+      assert.match(text, /pm sync/);
     } },
+    { label: 'PM lists packages by state and group', tool: 'pm', args: {
+      action: 'list', args: ['quality'], packages: null, groups: null, argv: [], paths: [], rule: null, guard: null,
+    }, check(text) {
+      assert.match(text, /disabled/);
+      assert.match(text, /quality: .*lizard/);
+      assert.doesNotMatch(text, /ffmpeg/i);
+    } },
+    { label: 'PM rejects conflicting commands', tool: 'pm', args: { action: 'status', argv: ['bun', '--version'] },
+      check(text) { assert.match(text, /Use argv or action/); } },
+    evalStep('js', 'PM_DETAILS', `
+const cold = await tool.pm({ action: 'status' });
+assert.equal(cold.details.state, 'not-installed');
+assert.deepEqual(cold.details.installed, {});
+assert.equal(cold.details.failure, undefined);
+const inventory = await tool.pm({ action: 'list' });
+assert.ok(inventory.details.some(item => item.name === 'lizard'));
+assert.ok(inventory.text.includes('lizard') && inventory.text.includes('difftastic'));
+assert.deepEqual(await pm('list'), JSON.parse(JSON.stringify(inventory.details)));`),
   ];
 }
 
@@ -137,10 +156,13 @@ function acceptanceSteps(cwd: string): Step[] {
   let bashState: unknown[];
   return [
     { label: 'PM before ensure', tool: 'pm', args: {}, check(text) {
-      const status: Status = JSON.parse(text);
-      assert.ok(!status.selection.groups.includes('quality'), 'start with the quality group disabled');
-      assert.ok(!status.installed.lizard, 'PM_SMOKE_DIR must not already have lizard installed');
+      assert.match(text, /available/);
+      assert.match(text, /Python/);
+      assert.doesNotMatch(text, /node_modules/);
     } },
+    evalStep('js', 'PM_INITIAL_SELECTION', `
+const initial = (await tool.pm({action: 'status'})).details;
+if (initial.selection.groups.includes('quality') || initial.installed.lizard) throw Error('start without quality or lizard');`),
     { label: 'Bash ensures lizard', tool: 'bash', args: { timeout: 240,
       command: 'pm lang info ts > language.json && pm ensure lizard > ensure.json && pm status > status.json && echo SMOKE_BASH_PM' }, async check(text) {
       assert.equal((await Bun.file(join(cwd, 'language.json')).json()).formatter, 'biome');
@@ -148,9 +170,6 @@ function acceptanceSteps(cwd: string): Step[] {
       const ensured = installedState(await Bun.file(join(cwd, 'ensure.json')).json());
       bashState = installedState(await Bun.file(join(cwd, 'status.json')).json());
       assert.deepEqual(ensured, bashState);
-    } },
-    { label: 'Agent observes Bash state', tool: 'pm', args: { action: 'status' }, check(text) {
-      assert.deepEqual(installedState(JSON.parse(text)), bashState);
     } },
     evalStep('js', 'JS_PM_AND_AST', () => `
 import assert from 'node:assert/strict';
@@ -169,6 +188,9 @@ assert.deepEqual(smokeLang.packages.sort(), ['node','typescript','typescript-lan
 const smokeState = s => [s.active.venv, s.active.modules, s.installed.lizard.path, s.installed.lizard.version, s.installed.lizard.source];
 assert.ok(!smokeStatus.selection.groups.includes('quality'));
 assert.deepEqual(smokeState(smokeStatus), ${JSON.stringify(bashState)});
+const observed = (await tool.pm({action: 'status'})).details;
+assert.ok(!observed.selection.groups.includes('quality') && !observed.active.groups.includes('quality'));
+assert.deepEqual(smokeState(observed), smokeState(smokeStatus));
 const smokeFixtures = ${JSON.stringify(fixtures)};
 function smokeCheck(language, f) {
   const tree = parse(f.source, language);
@@ -294,7 +316,7 @@ export function typed(s: string, n: number) { String(s); String(n); }
 `;
   await writeFile(semantic, calls);
   const guarded = {
-    action: 'refactor', paths: ['semantic.ts'],
+    action: 'refactor', paths: ['semantic.ts'], args: [], packages: [], groups: [], argv: [],
     rule: { language: 'ts', pattern: '$FN($$$ARGS)', where: { FN: { kind: 'identifier', regex: '^request$' } },
       replacement: 'nextRequest($$$ARGS)' },
     guard: { capture: 'FN', definition: { path: 'semantic.ts', line: 1 } },
@@ -367,7 +389,7 @@ if (!apply(fix).ok) throw Error('TS fix failed');`),
       assert.ok(token);
     } },
     { label: 'apply only the reviewed semantic match and report LSP', tool: 'pm',
-      args: () => ({ action: 'refactor', args: ['apply', token] }), async check(text) {
+      args: () => ({ action: 'refactor', args: ['apply', token], argv: [], paths: [], rule: null, guard: null }), async check(text) {
         const result = JSON.parse(text);
         assert.equal(result.ok, true);
         assert.match(result.diagnostics[0].diagnostics, /typescript-language-server: OK/);

@@ -4,18 +4,28 @@
 
 ## 快速开始
 
-只在本次会话加载：在本仓库根目录运行 `omp --extension ./index.ts`，或在其他项目中把相对路径换成此仓库 `index.ts` 的绝对路径。进入新会话后输入 `/pm capabilities`。查看能力和示例不需要先执行 `sync`，也不会安装工具包。
+### 从 GitHub 安装
 
-若希望所有新会话自动加载，在本仓库根目录运行：
+在终端运行：
 
 ```sh
-omp plugin link .
+omp plugin install github:chaorenex1/omp-tools
 omp plugin list
 ```
 
-列表中应出现 `omp-tools`。这是本地链接，请保留仓库目录。用 `omp render-system --tool pm` 检查**默认新会话**是否暴露 `pm`；单次 `--extension` 不影响这个检查。要取消已建立的链接，运行 `omp plugin uninstall omp-tools`。
+确认列表中已启用 `omp-tools`。重启 OMP 后，输入 `/pm` 查看状态，或用 `/pm capabilities` 浏览工具。
 
-需要实际使用基础包时，在 OMP 中执行 **`/pm sync`**。首次下载需要网络和系统 `tar`（Windows 可用 `tar.exe`），建议在启动 Eval 内核前完成。已有环境会直接复用。
+### 更新插件
+
+```sh
+omp plugin upgrade omp-tools
+```
+
+更新后重启 OMP。`omp plugin upgrade` 更新插件本身；会话里的 `/pm update` 只更新插件管理的工具包。
+
+### 准备基础工具
+
+查看能力和示例不需要安装工具包。需要使用基础包时，在 OMP 中执行 **`/pm sync`**。首次下载需要网络和系统 `tar`（Windows 可用 `tar.exe`），建议在启动 Eval 内核前完成。已有环境会直接复用。
 
 ## 启动提示与按需查询
 
@@ -44,7 +54,9 @@ Agent 可直接调用 `{"action":"capabilities","args":["ts"]}`。Bash 使用 `p
 | JavaScript Eval | `import { diffLines } from 'diff'; console.log(diffLines('a', 'b'))` | 按包名导入 JS 依赖 |
 | Agent 工具 `pm` | `{"argv":["python","-c","import sys; print(sys.executable)"]}` | 显式使用 PM 虚拟环境，不经过 shell |
 
-`pm` 不传 `argv` 时返回结构化状态。传入 `argv` 时，每个参数单独占一项；管道和重定向请用 Bash。`pm` 在当前工作区运行命令，只有 `mise` 在 PM 私有目录运行。
+`/pm` 和 Agent 的 `pm` 工具默认显示状态摘要。`/pm list` 按可用状态和分组列出工具，`/pm list quality` 只看指定组，`/pm info NAME` 查看版本、路径和来源。Agent 只需填写本次操作用到的参数。完整结果保留在工具的 `details` 中；Bash 的 `pm status`、`pm sync`、`pm list` 输出可跨行的 JSON，Python 和 JS Eval 仍返回对象或数组。
+
+传入 `argv` 时，每个参数单独占一项；管道和重定向请用 Bash。`pm` 在当前工作区运行命令，只有 `mise` 在 PM 私有目录运行。
 
 Agent 也可以调用 `pm`，例如 `{"action":"ensure","packages":["ruff"]}`、`{"action":"install","groups":["quality"]}`。所有入口共享平台状态。`pm run` 只影响子进程；已运行的 Python 内核可能仍引用上一代依赖，不会为更新工具而丢失变量。可显式重置内核，或直接用 `pm run python …`。
 
@@ -134,7 +146,7 @@ pm lang ensure ts refactor
 - `ensure` 是临时准备，`install` 持久保存。省略能力时选择解析器、格式化、Lint、首选语言服务和运行时，不装 `refactor`。指定能力时只增加所选项及依赖，复用既有基础环境。`--dry-run` 不安装、不启动服务；`doctor` 检查文件和命令，不代表当前项目已连接 LSP。
 - TS/JS 的语言服务会带上 Node.js 和 TypeScript。Python 首选 Pyright，可指定 `lsp=basedpyright` 或 `lsp=ruff`。选择只决定准备哪些包；服务是否启动、同一项目用哪个服务仍由 OMP 的 LSP 配置决定。
 - `system:gopls` 和 `system:rustfmt` 只探测系统命令，不从源码编译。缺少它们时可单独准备 `go format` 或 `rs lsp`。rust-analyzer 不包含 Rust 工具链或标准库源码。
-- 专用库由 Eval 直接调用，如 `from libcst import parse_module` 或 `import {Project} from 'ts-morph'`。已经启动 Python 内核时，先检查 `restartRequired`；不要为刷新包而丢失未保存变量。
+- 专用库由 Eval 直接调用，如 `from libcst import parse_module` 或 `import {Project} from 'ts-morph'`。`restartRequired` 表示虚拟环境或 JS 依赖目录发生变化，不代表必须重启 OMP。可立即使用 `pm run`；如果已有 Eval 内核仍在使用旧包，保存变量后再重置该内核。
 
 ## 在 Eval 操作 AST
 

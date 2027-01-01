@@ -21,8 +21,8 @@ const optionalText = (path: string) => readFile(path, 'utf8').catch((e: NodeJS.E
   return undefined;
 });
 function activationResult(previous: Generation | undefined, { status }: Generation) {
-  return { modules: status.modules, venv: status.venv, entry: 'pm run COMMAND [ARGS...]',
-    restartRequired: previous?.status.venv !== status.venv || previous.status.modules !== status.modules };
+  return { restartRequired: previous?.status.venv !== status.venv || previous.status.modules !== status.modules,
+    entry: 'pm run COMMAND [ARGS...]', modules: status.modules, venv: status.venv };
 }
 function tracked(g: Generation) {
   return [g.environment.MISE_GLOBAL_CONFIG_FILE, join(g.status.venv, win ? 'Scripts/python.exe' : 'bin/python'),
@@ -317,7 +317,7 @@ export function createControl(root: string, warn: (message: string) => void, sys
     if (lang?.reason) throw new Error(lang.reason);
     const published = await update(ast ? 'ensure' : action, lang ? ['@ast-grep/napi', ...lang.packages] : args, signal);
     const g = published.active;
-    return { ...view(data, published, home, manifest).status(), ...activationResult(state.active, g) };
+    return { ...activationResult(state.active, g), ...view(data, published, home, manifest).status() };
   }
   return { ready, launcher, current, execute, summary, close: lease.close };
 }
