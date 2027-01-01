@@ -29,10 +29,15 @@ test('cold status, disabled groups and AST discovery never prepare mise or execu
     expect(await query('list', 'quality')).toContainEqual(expect.objectContaining({ id: 'lizard', status: 'disabled' }));
     expect(await query('search', 'ast_edit')).toContainEqual(expect.objectContaining({ kind: 'builtin' }));
     expect(await query('which', 'difft')).toMatchObject({ name: 'difftastic', commands: ['difft'] });
+    expect(await query('info', 'skillshare')).toMatchObject({
+      id: 'github:runkids/skillshare', commands: ['skillshare'], status: 'disabled', groups: ['extra'],
+    });
     expect(await query('ast', 'info', 'rs')).toMatchObject({ name: 'rust', installed: false });
     expect(await query('ast', 'installed')).toEqual([]);
-    expect(await query('lang', 'info', '.TS')).toMatchObject({ name: 'typescript', formatter: 'biome',
-      capabilities: { runtime: ['node', 'typescript'], lsp: ['typescript-language-server'] } });
+    expect(await query('lang', 'info', '.TS')).toMatchObject({
+      name: 'typescript', formatter: 'biome',
+      capabilities: { runtime: ['node', 'typescript'], lsp: ['typescript-language-server'] }
+    });
     const js = await query('lang', 'ensure', 'tsx', 'lsp', '--dry-run') as { packages: string[] };
     expect(js.packages.sort()).toEqual(['node', 'typescript', 'typescript-language-server']);
     expect(await query('lang', 'install', 'py', 'format', 'lint', '--dry-run')).toMatchObject({ packages: ['aqua:astral-sh/ruff'] });
@@ -46,6 +51,7 @@ test('cold status, disabled groups and AST discovery never prepare mise or execu
     expect(await query()).toMatchObject({ state: 'not-installed' });
     expect(existsSync(join(root, target.id))).toBe(false);
     await expect(query('ensure', 'ruff')).rejects.toThrow('pm install ruff');
+    await expect(query('run', 'skillshare', '--version')).rejects.toThrow('pm install skillshare');
     await expect(query('lang', 'ensure', 'python', 'format')).rejects.toThrow('disabled');
     await expect(query('ast', 'install', 'invalid')).rejects.toThrow('Unknown AST');
     await expect(query('install', 'unknown')).rejects.toThrow('Unknown PM');

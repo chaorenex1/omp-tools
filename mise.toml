@@ -38,6 +38,9 @@ go = "1.27.5"
 # Quality. Use the standalone executable rather than the npm launcher.
 "github:kucherenko/jscpd" = "5.5.0"
 
+# Skill management. Exclude the separate web UI and Python wheels.
+"github:runkids/skillshare" = { version = "0.38.10", matching_regex = '^skillshare_.*\.(zip|tar\.gz)$' }
+
 # Data. GitHub selects DuckDB's musl archive on Alpine; Aqua selects glibc.
 "aqua:mikefarah/yq" = { version = "4.55.1", os = ["windows/x64", "macos", "linux"] }
 "aqua:johnkerl/miller" = { version = "6.25.0", os = ["windows/x64", "macos", "linux"] }
@@ -110,6 +113,7 @@ omp_desc_charset-normalizer = "Detect text encodings"
 omp_desc_watchexec = "Rerun a command when files change"
 omp_desc_watchfiles = "Watch filesystem events from Python"
 omp_desc_chokidar = "Watch filesystem events from JavaScript"
+omp_desc_skillshare = "Manage and sync agent skills across tools"
 omp_desc_procs = "List and filter running processes"
 omp_desc_bottom = "Monitor resource use in a terminal dashboard"
 omp_desc_difftastic = "Compare source files by syntax tree"
@@ -233,7 +237,7 @@ omp_group_vision = "scikit-image scipy opencv-python-headless"
 omp_group_data = "yq miller duckdb polars openpyxl pyyaml lxml msgpack"
 omp_group_gpu = "nvidia-ml-py"
 omp_group_profile = "py-spy memory-profiler"
-omp_group_extra = "bottom delta procs rclone zstd xxhash fast-glob chokidar"
+omp_group_extra = "bottom delta procs rclone zstd xxhash fast-glob chokidar skillshare"
 
 # No matching prebuilt asset, native loader or bundled shared library for these targets.
 omp_skip_musl = "FFmpeg-Builds ImageMagick py-spy opencv-python-headless soundfile ast-grep-py"

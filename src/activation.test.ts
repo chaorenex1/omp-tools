@@ -4,10 +4,13 @@ import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { target } from './mise';
+import { createControl } from './control';
 import { prepare, restoreManager, snapshot, systemTools } from './pm';
 
 const runtime = await systemTools(process.env, tmpdir());
 const hasRuntime = Boolean(runtime.uv && runtime.bun && Number(runtime.python?.version.split('.')[1]) >= 11);
+const runtimePath = [...new Set(Object.values(runtime).map(t => dirname(t.path)))].join(delimiter);
+const canTestMissingSkillshare = hasRuntime && !Bun.which('skillshare', { PATH: runtimePath });
 const base = '[tools]\nuv = "latest"\npython = "3"\nbun = "latest"\n';
 const warn = (message: string) => { throw new Error(message); };
 
@@ -50,6 +53,72 @@ test.skipIf(!hasRuntime)('system executables skip installation and restored PM u
     const argument = 'literal & with spaces';
     const { stdout } = await current.run(['pm', argument], dirname(root));
     expect(JSON.parse(stdout)).toEqual({ argv: [argument], fresh: 'fresh' });
+  });
+});
+
+test.skipIf(!canTestMissingSkillshare)('Skillshare installs on first invocation only and a failed command is not retried', async () => {
+  await fixture(async (root, mise, manifest) => {
+    const cwd = dirname(root);
+    const local = join(cwd, 'skills cli');
+    await mkdir(local);
+    await writeFile(join(local, 'package.json'), JSON.stringify({
+      name: 'skillshare', version: '1.0.0', bin: { skillshare: 'cli.js' },
+    }));
+    const log = join(cwd, 'invocations');
+    await writeFile(join(local, 'cli.js'), `#!/usr/bin/env node
+require('fs').appendFileSync(${JSON.stringify(log)}, JSON.stringify(process.argv.slice(2)) + '\\n');
+console.log(process.cwd());
+if (process.argv[2] === 'fail') process.exit(2);
+`);
+    await writeFile(mise, 'no native downloads');
+    await writeFile(manifest, `${base}[vars]
+omp_group_extra = "skillshare"
+omp_javascript = ${JSON.stringify(`skillshare@file:${local.replace(/\\/g, '/')}`)}
+omp_exe_skillshare = "skillshare"
+`);
+    const system = { ...process.env, PATH: runtimePath, OMP_PM_AUTO_INSTALL: '1', BUN_INSTALL_CACHE_DIR: join(cwd, 'cache') };
+    const pm = createControl(root, warn, system, manifest);
+    try {
+      const env = { ...system, ...await pm.launcher() };
+      expect(await pm.current()).toBeUndefined();
+      const launch = (arg: string) => {
+        const command = process.platform === 'win32'
+          ? [process.env.ComSpec!, '/d', '/c', 'skillshare', arg] : ['skillshare', arg];
+        return Bun.spawnSync(command, { cwd, env });
+      };
+      const result = launch('first invocation');
+      if (result.exitCode) throw new Error(result.stderr.toString());
+      expect(result.stdout.toString().trim()).toBe(cwd);
+      const active = (await pm.current())!;
+      expect(active.status.groups).toEqual([]);
+      expect(Bun.which('skillshare', { PATH: active.environment.PATH })).toBe(active.status.binaries.skillshare);
+      expect(launch('fail').exitCode).toBe(2);
+      await pm.execute(['run', 'skillshare', 'next & last'], cwd);
+      expect((await pm.current())?.status.native).toBe(active.status.native);
+      expect((await Bun.file(log).text()).trim().split(/\r?\n/).map(line => JSON.parse(line)))
+        .toEqual([['first invocation'], ['fail'], ['next & last']]);
+      const existing = createControl(join(cwd, 'cold'), warn, {
+        ...system, PATH: [dirname(active.status.binaries.skillshare), runtimePath].join(delimiter), OMP_PM_AUTO_INSTALL: '0',
+      }, manifest);
+      try {
+        expect(await existing.execute(['run', 'skillshare', '--version'], cwd)).toMatchObject({ stdout: expect.stringContaining(cwd) });
+        expect(await existing.current()).toBeUndefined();
+      } finally { await existing.close(); }
+    } finally { await pm.close(); }
+  });
+});
+
+test.skipIf(!canTestMissingSkillshare)('failed Skillshare installation leaves the active environment usable', async () => {
+  await fixture(async (root, mise, manifest) => {
+    await writeFile(mise, 'not a working installer');
+    await writeFile(manifest, `${base}"github:runkids/skillshare" = "1"\n[vars]\nomp_group_extra = "skillshare"\n`);
+    const pm = createControl(root, warn, { ...process.env, PATH: runtimePath, OMP_PM_AUTO_INSTALL: '1' }, manifest);
+    try {
+      const before = await pm.ready();
+      await expect(pm.execute(['run', 'skillshare', '--version'], root)).rejects.toThrow();
+      expect((await pm.current())?.status.native).toBe(before.status.native);
+      expect(await pm.execute(['run', 'bun', '--version'], root)).toMatchObject({ stdout: expect.stringContaining(runtime.bun!.version) });
+    } finally { await pm.close(); }
   });
 });
 

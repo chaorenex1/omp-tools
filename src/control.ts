@@ -3,6 +3,7 @@ import { delimiter, dirname, join, resolve } from 'node:path';
 import { astDiagnostics, clean, fingerprint, inspect, outdated } from './maintenance';
 import { ensureMise, exec, miseEnvironment, target } from './mise';
 import { resolveItem } from './catalog';
+import { withoutManagedPaths } from './activation';
 import { capabilities } from './capabilities';
 import { pmHelp } from './help';
 import { languagePlan } from './languages';
@@ -21,13 +22,15 @@ const optionalText = (path: string) => readFile(path, 'utf8').catch((e: NodeJS.E
   return undefined;
 });
 function activationResult(previous: Generation | undefined, { status }: Generation) {
-  return { restartRequired: previous?.status.venv !== status.venv || previous.status.modules !== status.modules,
-    entry: 'pm run COMMAND [ARGS...]', modules: status.modules, venv: status.venv };
+  return {
+    restartRequired: previous?.status.venv !== status.venv || previous.status.modules !== status.modules,
+    entry: 'pm run COMMAND [ARGS...]', modules: status.modules, venv: status.venv
+  };
 }
 function tracked(g: Generation) {
   return [g.environment.MISE_GLOBAL_CONFIG_FILE, join(g.status.venv, win ? 'Scripts/python.exe' : 'bin/python'),
-    join(g.status.venv, '.installed'), join(dirname(g.status.modules), '.installed'),
-    ...Object.values(g.status.binaries), ...Object.values(g.installed).map(x => x.path)];
+  join(g.status.venv, '.installed'), join(dirname(g.status.modules), '.installed'),
+  ...Object.values(g.status.binaries), ...Object.values(g.installed).map(x => x.path)];
 }
 async function intact(g: Generation) {
   if (!await Bun.file(g.status.mise).exists()) return false;
@@ -41,35 +44,47 @@ export function createControl(root: string, warn: (message: string) => void, sys
   const lease = sessionLease(home, system.OMP_PM_LEASE);
   const sysPath = system.PATH ?? system.Path ?? '';
   const bin = join(home, 'bin');
+  const fallback = join(bin, 'on-demand');
+  const systemPath = withoutManagedPaths(sysPath, root).join(delimiter);
   const auto = system.OMP_PM_AUTO_INSTALL !== '0';
   let launching: Promise<void> | undefined;
   let languageConfig: { hash?: string; value: string } | undefined;
-  async function installLauncher() {
-    await mkdir(bin, { recursive: true });
-    const file = join(bin, win ? 'pm.cmd' : 'pm');
-    const content = win ? '@echo off\r\nsetlocal\r\nset BUN_BE_BUN=1\r\n"%OMP_PM_BUN%" "%OMP_PM_CLI%" %*\r\n' :
-      '#!/bin/sh\nexport BUN_BE_BUN=1\nexec "$OMP_PM_BUN" "$OMP_PM_CLI" "$@"\n';
+  async function installLauncher(dir: string, name: string, prefix = '') {
+    await mkdir(dir, { recursive: true });
+    const file = join(dir, win ? `${name}.cmd` : name);
+    const content = win ? `@echo off\r\nsetlocal\r\nset BUN_BE_BUN=1\r\n"%OMP_PM_BUN%" "%OMP_PM_CLI%" ${prefix}%*\r\n` :
+      `#!/bin/sh\nexport BUN_BE_BUN=1\nexec "$OMP_PM_BUN" "$OMP_PM_CLI" ${prefix}"$@"\n`;
     if (await optionalText(file) !== content) await writeFile(file, content, { mode: 0o755 });
   }
+  async function installLaunchers() {
+    await installLauncher(bin, 'pm');
+    if (auto) await installLauncher(fallback, 'skillshare', 'run skillshare ');
+  }
+  function findSkillshare(status?: Manager['status']) {
+    const installed = status?.binaries.skillshare;
+    return (installed && Bun.which(installed)) || (systemPath && Bun.which('skillshare', { PATH: systemPath }));
+  }
   async function launcher(g?: Generation): Promise<Record<string, string>> {
-    await (launching ??= installLauncher());
+    await (launching ??= installLaunchers());
     if (!languageConfig || languageConfig.hash !== g?.manifestHash) {
       languageConfig = { hash: g?.manifestHash, value: JSON.stringify(registry(g?.manifest ?? await readFile(manifest, 'utf8')).languages) };
     }
-    const vars: Record<string,string> = {
+    const vars: Record<string, string> = {
       OMP_PM_ROOT: root, OMP_PM_CLI: cli, OMP_PM_MANIFEST: manifest, OMP_PM_SYSTEM_PATH: sysPath, OMP_PM_LEASE: lease.name,
       OMP_PM_BUN: g?.status.tools.bun?.path ?? Bun.which('bun', { PATH: sysPath }) ?? process.execPath,
       OMP_PM_AUTO_INSTALL: auto ? '1' : '0',
       OMP_PM_LANGUAGES: languageConfig.value,
     };
     if (g) vars.OMP_PM_MODULES = g.status.modules;
-    return { ...vars, ...Object.fromEntries(Object.entries(vars).map(([k,v]) => [`PI_${k}`,v])),
-      PATH: combine(bin, g?.environment.PATH, sysPath), PYTHONPATH: combine(runtimeModules, system.PYTHONPATH),
-      NODE_PATH: combine(runtimeModules, g?.status.modules, system.NODE_PATH) };
+    return {
+      ...vars, ...Object.fromEntries(Object.entries(vars).map(([k, v]) => [`PI_${k}`, v])),
+      PATH: combine(bin, g?.environment.PATH, g ? undefined : sysPath, auto && !findSkillshare(g?.status) ? fallback : undefined),
+      PYTHONPATH: combine(runtimeModules, system.PYTHONPATH),
+      NODE_PATH: combine(runtimeModules, g?.status.modules, system.NODE_PATH)
+    };
   }
   async function activate(g: Generation) {
     const extension = await launcher(g);
-    extension.PATH = combine(bin, g.environment.PATH);
     extension.NODE_PATH = combine(runtimeModules, g.status.modules);
     return restoreManager(g.status, { ...g.environment, ...extension }, system);
   }
@@ -159,10 +174,12 @@ export function createControl(root: string, warn: (message: string) => void, sys
     signal?.throwIfAborted();
     const items = planned(catalog, selection);
     if (repair && hash(await readFile(manifest, 'utf8')) !== manifestHash) throw new Error('Manifest changed. Restore the recorded manifest for repair or use pm update');
-    const pm = await prepare(root, warn, system, { selection, manifest, force: force || old?.key === key, signal,
+    const pm = await prepare(root, warn, system, {
+      selection, manifest, force: force || old?.key === key, signal,
       reuse: reusable ? old.status : undefined,
       versions: repair ? old?.status.versions : undefined,
-      lockFrom: repair && old ? { venv: old.status.venv, modules: old.status.modules, ...old.locks } : undefined });
+      lockFrom: repair && old ? { venv: old.status.venv, modules: old.status.modules, ...old.locks } : undefined
+    });
     const { venv, modules } = pm.status;
     const locks = { python: await optionalText(join(venv, 'requirements.lock')), javascript: await optionalText(join(dirname(modules), 'bun.lock')) };
     // uv has evaluated PEP 508 markers against the actual virtual environment, not the host.
@@ -173,8 +190,10 @@ export function createControl(root: string, warn: (message: string) => void, sys
     requireRequested(pm.status);
     const report = await inspect(pm, items, imports, false);
     if (!report.ok) throw new Error(report.issues.join('; '));
-    const active: Generation = { key, manifestHash, preferences, selection, status: pm.status, installed: report.installed,
-      environment: snapshot(pm), stamps: [], manifest: text, locks };
+    const active: Generation = {
+      key, manifestHash, preferences, selection, status: pm.status, installed: report.installed,
+      environment: snapshot(pm), stamps: [], manifest: text, locks
+    };
     active.stamps = await fingerprint(tracked(active));
     if (active.stamps.includes(null)) throw new Error(`Candidate incomplete: ${tracked(active).filter((_, i) => active.stamps[i] === null)}`);
     if (manifestHash !== hash(await readFile(manifest, 'utf8'))) throw new Error('Manifest changed during preparation; retry pm sync');
@@ -208,6 +227,14 @@ export function createControl(root: string, warn: (message: string) => void, sys
     }, signal);
   }
   async function ready(signal?: AbortSignal): Promise<Manager> { return activate((await update('ready', [], signal)).active); }
+  async function skillshare(signal?: AbortSignal) {
+    const manager = await current();
+    // Never resolve the fallback launcher through the activated PATH.
+    const file = findSkillshare(manager?.status);
+    if (file) return { file, manager };
+    const prepared = await activate((await update('ensure', ['skillshare'], signal)).active);
+    return { file: prepared.status.binaries.skillshare, manager: prepared };
+  }
   async function execute(argv: string[], cwd: string, signal?: AbortSignal): Promise<unknown> {
     signal?.throwIfAborted();
     const [action = 'status', ...args] = argv;
@@ -217,6 +244,11 @@ export function createControl(root: string, warn: (message: string) => void, sys
     }
     if (action === 'run') {
       if (!args.length) throw new Error('Usage: pm run COMMAND [ARGS...]');
+      if (args[0] === 'skillshare' || (win && /^skillshare(?:\.exe)?$/i.test(args[0]))) {
+        const { file, manager } = await skillshare(signal);
+        return manager ? manager.run([file, ...args.slice(1)], cwd, signal) :
+          exec(file, args.slice(1), { cwd, env: system, signal, windowsHide: true });
+      }
       const manager = await current() ?? await ready(signal);
       return manager.run(args, cwd, signal);
     }
@@ -229,7 +261,7 @@ export function createControl(root: string, warn: (message: string) => void, sys
       const [verb = 'list', name, ...options] = args.filter(arg => arg !== '--dry-run');
       if (verb === 'list' && !name && !dryRun) return overview.ast();
       if (!name || !['info', 'doctor', 'ensure', 'install'].includes(verb) ||
-          (dryRun && !['ensure', 'install'].includes(verb)) || (verb === 'info' && options.length)) {
+        (dryRun && !['ensure', 'install'].includes(verb)) || (verb === 'info' && options.length)) {
         throw new Error('Usage: pm lang list | info LANGUAGE | doctor/ensure/install LANGUAGE [CAPABILITY ...] [--dry-run]');
       }
       const language = overview.ast(name)[0];
@@ -299,9 +331,13 @@ export function createControl(root: string, warn: (message: string) => void, sys
       const selected = compatible(data.catalog, state.active?.preferences ?? data.catalog.defaults);
       const items = planned(data.catalog, selected);
       const manager = action === 'outdated' ? await current() : undefined;
-      return { dryRun: true, checks: manager ? await outdated(manager, items, signal) : undefined,
-        packages: items.map(item => ({ id: item.id, constraint: item.version,
-          current: state.active?.installed[item.id], pinned: /^(==)?\d+(\.\d+){1,}/.test(item.version) })) };
+      return {
+        dryRun: true, checks: manager ? await outdated(manager, items, signal) : undefined,
+        packages: items.map(item => ({
+          id: item.id, constraint: item.version,
+          current: state.active?.installed[item.id], pinned: /^(==)?\d+(\.\d+){1,}/.test(item.version)
+        }))
+      };
     }
     if (action === 'remove' && dryRun) {
       const selected = changeSelection(data.catalog, compatible(data.catalog, state.active?.preferences ?? data.catalog.defaults), args.filter(x => x !== '--dry-run'), true);
@@ -309,15 +345,15 @@ export function createControl(root: string, warn: (message: string) => void, sys
       return { dryRun, selected, removed: Object.entries(state.active?.installed ?? {}).filter(([id]) => !kept.has(id)) };
     }
     const ast = action === 'ast' && args[0] === 'install';
-    if (!ast && !['install','ensure','remove','sync','repair','reinstall','rollback','update'].includes(action)) return overview.query(action, args);
+    if (!ast && !['install', 'ensure', 'remove', 'sync', 'repair', 'reinstall', 'rollback', 'update'].includes(action)) return overview.query(action, args);
     if (ast && args.length !== 2) throw new Error('Usage: pm ast install LANGUAGE');
-    if (!ast && ['install','ensure','remove'].includes(action) && !args.length) throw new Error(`Usage: pm ${action} NAME | --group GROUP`);
-    if (!ast && !['install','ensure','remove'].includes(action) && args.length) throw new Error(`Unexpected argument: ${args[0]}`);
+    if (!ast && ['install', 'ensure', 'remove'].includes(action) && !args.length) throw new Error(`Usage: pm ${action} NAME | --group GROUP`);
+    if (!ast && !['install', 'ensure', 'remove'].includes(action) && args.length) throw new Error(`Unexpected argument: ${args[0]}`);
     const lang = ast ? overview.ast(args[1])[0] : undefined;
     if (lang?.reason) throw new Error(lang.reason);
     const published = await update(ast ? 'ensure' : action, lang ? ['@ast-grep/napi', ...lang.packages] : args, signal);
     const g = published.active;
     return { ...activationResult(state.active, g), ...view(data, published, home, manifest).status() };
   }
-  return { ready, launcher, current, execute, summary, close: lease.close };
+  return { ready, launcher, current, execute, skillshare, summary, close: lease.close };
 }
