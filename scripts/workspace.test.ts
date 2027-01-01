@@ -208,7 +208,8 @@ test("post-processing rejects out-of-scope paths and reports a missing server wi
 
 test("a stale Eval receipt never checks newer bytes or rewrites a file", async () => {
   const root = fixture(), receipts = fixture();
-  const path = join(root, "new.py");
+  // Eval receipts use the canonical workspace even when the temp directory is an alias.
+  const path = join(fs.realpathSync(root), "new.py");
   write(root, "new.py", "changed=2");
   write(receipts, "py-1.json", JSON.stringify([{ path, sha256: "old", formatter: "disabled" }]));
   const event = { toolName: "eval", input: { language: "py" } };
@@ -253,10 +254,8 @@ statuses.push(format());
 console.log(JSON.stringify(statuses));
 `], {
     cwd: root,
-    env: {
-      ...process.env, BUN_BE_BUN: "1", PATH: root, OMP_PM_AST_FORMAT: "1", PI_OMP_PM_AST_FORMAT: "1",
-      OMP_PM_LANGUAGES: "", PI_OMP_PM_LANGUAGES: "",
-    },
+    // Inheriting Windows "Path" alongside "PATH" can expose host formatters.
+    env: { BUN_BE_BUN: "1", PATH: root },
   });
   expect(result.stderr.toString()).toBe("");
   expect(result.exitCode).toBe(0);
